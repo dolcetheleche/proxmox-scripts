@@ -29,9 +29,9 @@ useradd --system --no-create-home --shell /usr/sbin/nologin openfable
 cat <<EOF >/etc/default/openfable
 NODE_ENV=production
 HOST=0.0.0.0
-PORT=3000
+PORT=${var_openfable_port:-3000}
 # Loaded the first time a browser opens the app.
-PUBLIC_DEFAULT_REGISTRY_URL=https://raw.githubusercontent.com/dolcetheleche/openfableplus/main/static/registry.json
+PUBLIC_DEFAULT_REGISTRY_URL=${var_openfable_registry:-https://raw.githubusercontent.com/dolcetheleche/openfableplus/main/static/registry.json}
 EOF
 cat <<EOF >/etc/systemd/system/openfable.service
 [Unit]

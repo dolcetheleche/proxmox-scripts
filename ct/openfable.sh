@@ -58,12 +58,63 @@ function update_script() {
   exit
 }
 
+# OpenFable's own settings. Asked here on the host, because inside the container
+# the framework runs installers unattended. Skipped with mode=..., and for any
+# value that is already set.
+function openfable_settings() {
+  local url="https://raw.githubusercontent.com/dolcetheleche/openfableplus/main/static/registry.json"
+  local port="3000" error=""
+  local ui=(whiptail --backtitle "Proxmox VE Helper Scripts" --title "OpenFable Settings")
+
+  if [[ -z "${mode:-}" && -t 0 ]]; then
+    if [[ -z "${var_openfable_registry:-}" ]]; then
+      local choice
+      choice=$("${ui[@]}" --notags --cancel-button "Exit Script" --menu \
+        "\nWhich figure list should the app load on first start?\nYou can add more later in the app's settings." 13 70 2 \
+        "default" "FABA figures (openfableplus)" \
+        "other" "Another registry address" \
+        3>&1 1>&2 2>&3) || exit_script
+      [[ "$choice" == "other" ]] && url="https://"
+      while [[ "$choice" == "other" ]]; do
+        url=$("${ui[@]}" --cancel-button "Exit Script" --inputbox \
+          "\n${error}Address of the registry (a .json file):" 11 78 "${url}" \
+          3>&1 1>&2 2>&3) || exit_script
+        if [[ ! "$url" =~ ^https?://[^[:space:]\"\'\\]+$ ]]; then
+          error="That is not a valid http(s) address.\n"
+        elif [[ "$(curl -fsSL -m 15 "$url" 2>/dev/null)" == *'"characters"'* ]]; then
+          break
+        elif "${ui[@]}" --defaultno --yesno "\nNo registry was found at:\n${url}\n\nUse it anyway?" 12 78; then
+          break
+        else
+          error=""
+        fi
+      done
+    fi
+
+    if [[ -z "${var_openfable_port:-}" ]]; then
+      error=""
+      while true; do
+        port=$("${ui[@]}" --cancel-button "Exit Script" --inputbox \
+          "\n${error}Port for the web page (1024-65535):" 10 60 "$port" \
+          3>&1 1>&2 2>&3) || exit_script
+        [[ "$port" =~ ^[1-9][0-9]{3,4}$ ]] && ((port >= 1024 && port <= 65535)) && break
+        error="Use a number from 1024 to 65535.\n"
+      done
+    fi
+  fi
+
+  # Exported, so the installer in the container gets them too.
+  export var_openfable_registry="${var_openfable_registry:-$url}"
+  export var_openfable_port="${var_openfable_port:-$port}"
+}
+
 start
+openfable_settings
 build_container
 description
 
 msg_ok "Completed successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW}Access it using the following URL:${CL}"
-echo -e "${GATEWAY}${BGN}http://${IP}:3000${CL}"
+echo -e "${GATEWAY}${BGN}http://${IP}:${var_openfable_port}${CL}"
 echo -e "${INFO}${YW}Writing NFC tags needs HTTPS: put a reverse proxy or tunnel in front of this address.${CL}"
