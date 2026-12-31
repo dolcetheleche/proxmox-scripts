@@ -8,13 +8,13 @@ source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_
 # Copyright (c) 2021-2026 community-scripts ORG
 # Author: dolcetheleche
 # License: MIT | https://github.com/community-scripts/ProxmoxVE/raw/main/LICENSE
-# Source: https://github.com/fableworld/openfable
+# Source: https://github.com/dolcetheleche/openfableplus
 
 APP="OpenFable"
 var_tags="${var_tags:-pwa;nfc;audio}"
 var_cpu="${var_cpu:-1}"
 var_ram="${var_ram:-2048}"
-var_disk="${var_disk:-6}"
+var_disk="${var_disk:-4}"
 var_os="${var_os:-debian}"
 var_version="${var_version:-13}"
 var_unprivileged="${var_unprivileged:-1}"
@@ -29,42 +29,32 @@ function update_script() {
   check_container_storage
   check_container_resources
 
-  if [[ ! -d /opt/openfable/.git ]]; then
+  if [[ ! -d /opt/openfable ]]; then
     msg_error "No ${APP} Installation Found!"
     exit
   fi
 
-  local_rev=$(git -C /opt/openfable rev-parse HEAD)
-  remote_rev=$(git -C /opt/openfable ls-remote origin HEAD | cut -f1)
+  if check_for_gh_branch "openfable" "dolcetheleche/openfableplus" "main"; then
+    NODE_VERSION="22" setup_nodejs
 
-  if [[ "$local_rev" == "$remote_rev" ]]; then
-    msg_ok "No update available for ${APP}"
-    exit
+    msg_info "Stopping Service"
+    systemctl stop openfable
+    msg_ok "Stopped Service"
+
+    CLEAN_INSTALL=1 fetch_and_deploy_gh_branch "openfable" "dolcetheleche/openfableplus" "main"
+
+    msg_info "Building ${APP}"
+    cd /opt/openfable
+    $STD npm ci
+    NODE_OPTIONS="--max-old-space-size=1024" $STD npm run build
+    $STD npm prune --omit=dev
+    msg_ok "Built ${APP}"
+
+    msg_info "Starting Service"
+    systemctl start openfable
+    msg_ok "Started Service"
+    msg_ok "Updated successfully!"
   fi
-
-  NODE_VERSION="22" setup_nodejs
-
-  msg_info "Stopping Service"
-  systemctl stop openfable
-  msg_ok "Stopped Service"
-
-  msg_info "Updating ${APP}"
-  cd /opt/openfable
-  $STD npm ci
-  # Switch the SvelteKit adapter to adapter-node so the build produces a Node server
-  sed -i "s#@sveltejs/adapter-auto#@sveltejs/adapter-node#g" svelte.config.js
-  $STD npm install -D @sveltejs/adapter-node
-  $STD npm run build
-  if [[ ! -f /opt/openfable/build/index.js ]]; then
-    msg_error "Build output is not a Node server. Check svelte.config.js."
-    exit 1
-  fi
-  msg_ok "Updated ${APP}"
-
-  msg_info "Starting Service"
-  systemctl start openfable
-  msg_ok "Started Service"
-  msg_ok "Updated successfully!"
   exit
 }
 
@@ -76,4 +66,4 @@ msg_ok "Completed successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW}Access it using the following URL:${CL}"
 echo -e "${GATEWAY}${BGN}http://${IP}:3000${CL}"
-echo -e "${INFO}${YW}For NFC and offline mode, serve it over HTTPS (for example through your Cloudflare Tunnel).${CL}"
+echo -e "${INFO}${YW}Writing NFC tags needs HTTPS: put a reverse proxy or tunnel in front of this address.${CL}"

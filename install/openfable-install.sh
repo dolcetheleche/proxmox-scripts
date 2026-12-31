@@ -3,7 +3,7 @@
 # Copyright (c) 2021-2026 community-scripts ORG
 # Author: dolcetheleche
 # License: MIT | https://github.com/community-scripts/ProxmoxVE/raw/main/LICENSE
-# Source: https://github.com/fableworld/openfable
+# Source: https://github.com/dolcetheleche/openfableplus
 
 source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
 color
@@ -13,37 +13,26 @@ setting_up_container
 network_check
 update_os
 
-msg_info "Building OpenFable"
-cd /opt/openfable
-$STD npm ci
-# Switch the SvelteKit adapter to adapter-node so the build produces a Node server
-sed -i "s#@sveltejs/adapter-auto#@sveltejs/adapter-node#g" svelte.config.js
-$STD npm install -D @sveltejs/adapter-node
-$STD npm run build
-if [[ ! -f /opt/openfable/build/index.js ]]; then
-  msg_error "Build output is not a Node server. Check svelte.config.js."
-  exit 1
-fi
-msg_ok "Built OpenFable"
-
 NODE_VERSION="22" setup_nodejs
-
-OPENFABLE_REPO="${OPENFABLE_REPO:-https://github.com/fableworld/openfable.git}"
-msg_info "Fetching OpenFable"
-$STD git clone --depth 1 "$OPENFABLE_REPO" /opt/openfable
-msg_ok "Fetched OpenFable"
+fetch_and_deploy_gh_branch "openfable" "dolcetheleche/openfableplus" "main"
 
 msg_info "Building OpenFable"
 cd /opt/openfable
 $STD npm ci
-$STD npm run build
-if [[ ! -f /opt/openfable/build/index.js ]]; then
-  msg_error "Build output is not a Node server (expected @sveltejs/adapter-node)."
-  exit 1
-fi
+NODE_OPTIONS="--max-old-space-size=1024" $STD npm run build
+$STD npm prune --omit=dev
 msg_ok "Built OpenFable"
 
 msg_info "Creating Service"
+useradd --system --no-create-home --shell /usr/sbin/nologin openfable
+# Kept outside /opt/openfable so updates never touch it.
+cat <<EOF >/etc/default/openfable
+NODE_ENV=production
+HOST=0.0.0.0
+PORT=3000
+# Loaded the first time a browser opens the app.
+PUBLIC_DEFAULT_REGISTRY_URL=https://raw.githubusercontent.com/dolcetheleche/openfableplus/main/static/registry.json
+EOF
 cat <<EOF >/etc/systemd/system/openfable.service
 [Unit]
 Description=OpenFable
@@ -51,12 +40,12 @@ After=network.target
 
 [Service]
 Type=simple
-Restart=always
+User=openfable
 WorkingDirectory=/opt/openfable
-Environment=NODE_ENV=production
-Environment=HOST=0.0.0.0
-Environment=PORT=3000
-ExecStart=$(command -v node) /opt/openfable/build
+EnvironmentFile=/etc/default/openfable
+ExecStart=/usr/bin/node /opt/openfable/build
+Restart=on-failure
+RestartSec=5
 
 [Install]
 WantedBy=multi-user.target
