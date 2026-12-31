@@ -13,11 +13,18 @@ setting_up_container
 network_check
 update_os
 
-msg_info "Installing Dependencies"
-$STD apt install -y \
-  git \
-  ca-certificates
-msg_ok "Installed Dependencies"
+msg_info "Building OpenFable"
+cd /opt/openfable
+$STD npm ci
+# Switch the SvelteKit adapter to adapter-node so the build produces a Node server
+sed -i "s#@sveltejs/adapter-auto#@sveltejs/adapter-node#g" svelte.config.js
+$STD npm install -D @sveltejs/adapter-node
+$STD npm run build
+if [[ ! -f /opt/openfable/build/index.js ]]; then
+  msg_error "Build output is not a Node server. Check svelte.config.js."
+  exit 1
+fi
+msg_ok "Built OpenFable"
 
 NODE_VERSION="22" setup_nodejs
 
